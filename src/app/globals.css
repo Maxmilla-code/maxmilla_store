@@ -1,26 +1,438 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * Design system
+ * -------------
+ * Visual direction: restrained luxury retail. Monochrome UI so photography is
+ * the only colour, one sans family, light large headlines, small uppercase
+ * labels, flat surfaces (hairline borders, no shadows, 2-4px radii), wide
+ * near-full-bleed pages and tight product grids.
+ *
+ * Tokens live in @theme (they generate Tailwind utilities). Reusable
+ * primitives live in @utility blocks further down. Breakpoints are Tailwind's
+ * defaults (sm 640, md 768, lg 1024, xl 1280, 2xl 1536).
+ */
+
+/* ---------- Tokens ---------- */
+
+@theme {
+  /* Palette is closed: Tailwind's default colours are removed on purpose. */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --color-background: #ffffff;
+  --color-foreground: #000000;
+  /* Secondary text. 5.3:1 on background, 4.9:1 on surface. Do not go lighter. */
+  --color-muted: #6b6b6b;
+  /* Image backdrops and quiet panels. */
+  --color-surface: #f5f5f5;
+  --color-surface-strong: #ebebeb;
+  /* Hairline dividers and card borders. */
+  --color-line: #e2e2e2;
+  /* Form control borders (3:1+ against background). */
+  --color-line-strong: #8a8a8a;
+  /* Rare, deliberate accent (e.g. promos). Not used by any primitive. */
+  --color-accent: #0a4d32;
+  /* Errors only. */
+  --color-danger: #b3261e;
+
+  /* Type scale. Semantic sizes bundle size, line-height, tracking and weight. */
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--letter-spacing: 0.04em;
+  --text-label--font-weight: 500;
+
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.125rem;
+
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+
+  --text-title: 1rem;
+  --text-title--line-height: 1.5rem;
+  --text-title--font-weight: 600;
+
+  --text-heading: clamp(1.5rem, 1.1rem + 1.6vw, 2rem);
+  --text-heading--line-height: 1.25;
+  --text-heading--letter-spacing: -0.02em;
+  --text-heading--font-weight: 300;
+
+  --text-display: clamp(2rem, 1.2rem + 3.2vw, 3.5rem);
+  --text-display--line-height: 1.1;
+  --text-display--letter-spacing: -0.03em;
+  --text-display--font-weight: 300;
+
+  /* Wide tracking for the brand wordmark. */
+  --tracking-wordmark: 0.3em;
+
+  /* Spacing. Tailwind's 4px base scale stays; these are semantic additions
+     that step up at md and xl (see :root overrides in the base layer). */
+  --spacing-gutter: 1rem;
+  --spacing-section: 3rem;
+  --spacing-header: 3.5rem;
+  --spacing-grid: 0.5rem;
+
+  /* Containers (max widths). */
+  --container-page: 100rem;
+  --container-narrow: 32rem;
+  --container-reading: 42rem;
+
+  /* Aspect ratio for product imagery. */
+  --aspect-product: 4 / 5;
+
+  /* Shape: flat. Nothing rounder than 4px except pills/avatars. */
+  --radius-*: initial;
+  --radius-none: 0;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-full: 9999px;
+
+  /* Shadows: none, except one for floating overlays (menus, drawers). */
+  --shadow-*: initial;
+  --shadow-overlay: 0 8px 24px rgb(0 0 0 / 0.08);
+
+  /* Motion. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* Tokens that reference other variables must be inlined. */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans:
+    var(--font-inter), "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
+/* ---------- Base ---------- */
+
+@layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: light;
+  }
+
+  /* Responsive steps for the semantic spacing tokens. */
+  @media (width >= theme(--breakpoint-md)) {
+    :root {
+      --spacing-gutter: 1.5rem;
+      --spacing-section: 5rem;
+      --spacing-header: 4rem;
+      --spacing-grid: 0.75rem;
+    }
+  }
+
+  @media (width >= theme(--breakpoint-xl)) {
+    :root {
+      --spacing-gutter: 2.5rem;
+      --spacing-section: 7rem;
+      --spacing-header: 4.5rem;
+      --spacing-grid: 1rem;
+    }
+  }
+
+  /* Tailwind 4 defaults borders to currentColor; use the hairline colour. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans text-body antialiased;
+  }
+
+  ::selection {
+    background-color: var(--color-foreground);
+    color: var(--color-background);
+  }
+
+  /* One focus style everywhere; never remove it without a replacement. */
+  :focus-visible {
+    outline: 2px solid var(--color-foreground);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* ---------- Layout primitives ---------- */
+
+/* Wide, near-full-bleed page container with responsive gutters. */
+@utility page-container {
+  width: 100%;
+  max-width: var(--container-page);
+  margin-inline: auto;
+  padding-inline: var(--spacing-gutter);
+}
+
+/* Forms, auth and other focused flows. */
+@utility page-container-narrow {
+  @apply page-container;
+  max-width: var(--container-narrow);
+}
+
+/* Long-form text. */
+@utility page-container-reading {
+  @apply page-container;
+  max-width: var(--container-reading);
+}
+
+/* Vertical rhythm between page sections. */
+@utility section-y {
+  padding-block: var(--spacing-section);
+}
+
+/* Black section: swaps foreground/background, including the focus ring. */
+@utility surface-inverse {
+  background-color: var(--color-foreground);
+  color: var(--color-background);
+
+  & :focus-visible {
+    outline-color: var(--color-background);
+  }
+}
+
+/* Slim header bar: fixed height token, hairline underneath. */
+@utility site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: --spacing(4);
+  height: var(--spacing-header);
+  padding-inline: var(--spacing-gutter);
+  background-color: var(--color-background);
+  border-bottom: 1px solid var(--color-line);
+}
+
+/* ---------- Buttons ---------- */
+
+/*
+ * Square, uppercase, 48px tall. Colours come from --btn-bg / --btn-fg /
+ * --btn-border (set by the variants) and default to the primary look.
+ * Hover inverts the colours, and only on devices that can hover.
+ */
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: --spacing(2);
+  min-height: 3rem;
+  padding-inline: --spacing(6);
+  border: 1px solid var(--btn-border, var(--color-foreground));
+  border-radius: var(--radius-sm);
+  background-color: var(--btn-bg, var(--color-foreground));
+  color: var(--btn-fg, var(--color-background));
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  letter-spacing: var(--text-label--letter-spacing);
+  font-weight: 600;
+  text-transform: uppercase;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition-property: background-color, color, border-color, opacity;
+
+  &:disabled,
+  &[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--btn-fg, var(--color-background));
+      color: var(--btn-bg, var(--color-foreground));
+    }
+  }
+}
+
+/* Filled black (the default). */
+@utility btn-primary {
+  --btn-bg: var(--color-foreground);
+  --btn-fg: var(--color-background);
+  --btn-border: var(--color-foreground);
+}
+
+/* Outlined: white fill, black border. */
+@utility btn-secondary {
+  --btn-bg: var(--color-background);
+  --btn-fg: var(--color-foreground);
+  --btn-border: var(--color-foreground);
+}
+
+/* For use on black (surface-inverse) sections. */
+@utility btn-inverse {
+  --btn-bg: var(--color-background);
+  --btn-fg: var(--color-foreground);
+  --btn-border: var(--color-background);
+}
+
+@utility btn-sm {
+  min-height: 2.5rem;
+  padding-inline: --spacing(4);
+}
+
+@utility btn-block {
+  display: flex;
+  width: 100%;
+}
+
+/* ---------- Links ---------- */
+
+/* Inline text link: always underlined, mutes on hover. */
+@utility link {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  transition-property: color, text-decoration-color;
+
+  @media (hover: hover) {
+    &:hover {
+      color: var(--color-muted);
+    }
+  }
+}
+
+/* Navigation and list links: plain until hovered. */
+@utility link-quiet {
+  text-decoration-line: none;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.35em;
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration-line: underline;
+    }
+  }
+}
+
+/* Call-to-action link: small uppercase label with an underline. */
+@utility link-cta {
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  letter-spacing: var(--text-label--letter-spacing);
+  font-weight: 600;
+  text-transform: uppercase;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.4em;
+  transition-property: text-decoration-thickness, color;
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+}
+
+/* ---------- Product presentation ---------- */
+
+/* Portrait image frame on a light backdrop. Children img/video fill it. */
+@utility media-frame {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-surface);
+  aspect-ratio: var(--media-ratio, var(--aspect-product));
+
+  & > img,
+  & > video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+@utility media-frame-square {
+  --media-ratio: 1 / 1;
+}
+
+@utility media-frame-wide {
+  --media-ratio: 16 / 9;
+}
+
+/*
+ * Snap carousel below md that bleeds to the screen edges, then an equal-width
+ * row from md. Use inside .page-container with 2-4 direct children.
+ */
+@utility scroll-row {
+  display: flex;
+  gap: var(--spacing-grid);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--spacing-gutter);
+  margin-inline: calc(var(--spacing-gutter) * -1);
+  padding-inline: var(--spacing-gutter);
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  & > * {
+    flex: 0 0 78%;
+    scroll-snap-align: start;
+  }
+
+  @media (width >= theme(--breakpoint-md)) {
+    overflow-x: visible;
+    scroll-snap-type: none;
+    margin-inline: 0;
+    padding-inline: 0;
+
+    & > * {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+  }
+}
+
+/*
+ * Single-line strip that scrolls sideways on narrow screens, bleeding to the
+ * screen edges and without a scrollbar. Use inside .page-container.
+ */
+@utility scroll-x {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  margin-inline: calc(var(--spacing-gutter) * -1);
+  padding-inline: var(--spacing-gutter);
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 2 columns on mobile, 3 from md, 4 from lg; tight gutters. */
+@utility product-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--spacing-grid);
+  row-gap: calc(var(--spacing-grid) * 4);
+
+  @media (width >= theme(--breakpoint-md)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (width >= theme(--breakpoint-lg)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
