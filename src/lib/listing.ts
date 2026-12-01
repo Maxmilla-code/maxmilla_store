@@ -19,9 +19,9 @@ export const sortOptions = [
 
 /** Ranges are inclusive and in cents, matching `price_cents`. */
 export const priceOptions = [
-  { key: "under-500", label: "Under $500", max: 49_999 },
-  { key: "500-1000", label: "$500\u2013$1,000", min: 50_000, max: 100_000 },
-  { key: "over-1000", label: "Over $1,000", min: 100_001 },
+  { key: "under-500", label: "Under KES 500", max: 49_999 },
+  { key: "500-1000", label: "KES 500\u20131,000", min: 50_000, max: 100_000 },
+  { key: "over-1000", label: "Over KES 1,000", min: 100_001 },
 ] as const satisfies readonly {
   key: string;
   label: string;
@@ -42,7 +42,12 @@ export type Listing = {
   refineBy: "category" | "department";
   /** What the listing always shows, before the visitor narrows it. */
   filter: ProductFilter;
+  /** Sort used when the URL has none. Defaults to "featured". */
+  defaultSort?: SortKey;
 };
+
+const defaultSortOf = (listing: Listing): SortKey =>
+  listing.defaultSort ?? "featured";
 
 const departmentListings: Listing[] = [
   {
@@ -51,6 +56,8 @@ const departmentListings: Listing[] = [
     description: "The latest pieces, just in.",
     refineBy: "category",
     filter: { isNew: true },
+    // Most recently added first.
+    defaultSort: "newest",
   },
   {
     slug: "women",
@@ -122,7 +129,7 @@ export type ListingQuery = {
 
 type RawSearchParams = Record<string, string | string[] | undefined>;
 
-function first(value: string | string[] | undefined) {
+export function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
@@ -141,7 +148,9 @@ export function parseQuery(
       ? (refine ?? null)
       : null,
     price: priceOptions.find((option) => option.key === price)?.key ?? null,
-    sort: sortOptions.find((option) => option.key === sort)?.key ?? "featured",
+    sort:
+      sortOptions.find((option) => option.key === sort)?.key ??
+      defaultSortOf(listing),
   };
 }
 
@@ -155,7 +164,7 @@ export function listingHref(
   const params = new URLSearchParams();
   if (next.refine) params.set(listing.refineBy, next.refine);
   if (next.price) params.set("price", next.price);
-  if (next.sort !== "featured") params.set("sort", next.sort);
+  if (next.sort !== defaultSortOf(listing)) params.set("sort", next.sort);
   const search = params.toString();
   return search ? `/${listing.slug}?${search}` : `/${listing.slug}`;
 }

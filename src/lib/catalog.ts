@@ -15,18 +15,22 @@ export function unsplash(
   return `https://images.unsplash.com/photo-${photoId}?auto=format&fit=crop&q=70&w=${width}`;
 }
 
+// The store sells in Kenyan shillings (KES), the currency M-Pesa charges in.
+// Prices are integer cents (1/100 of a shilling); 185000 is KES 1,850.
+const CURRENCY = "KES";
+
 const wholePriceFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
-  currency: "USD",
+  currency: CURRENCY,
   maximumFractionDigits: 0,
 });
 
 const exactPriceFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
-  currency: "USD",
+  currency: CURRENCY,
 });
 
-/** Formats integer cents. Whole-dollar prices drop the ".00". */
+/** Formats integer cents. Whole-shilling prices drop the ".00". */
 export function formatPrice(cents: number) {
   const formatter =
     cents % 100 === 0 ? wholePriceFormatter : exactPriceFormatter;

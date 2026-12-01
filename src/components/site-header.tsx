@@ -1,7 +1,10 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
-import { primaryNav, siteName } from "@/lib/site";
+import { accountNav, collectionsNav, primaryNav, siteName } from "@/lib/site";
 
+import { AccountLink } from "./account-link";
+import { BagLink } from "./bag-link";
 import { MobileMenu } from "./mobile-menu";
 
 export function SiteHeader() {
@@ -9,13 +12,13 @@ export function SiteHeader() {
     <>
       <div className="surface-inverse">
         <p className="text-label px-gutter py-2.5 text-center uppercase">
-          Complimentary shipping on orders over $250
+          Complimentary shipping on orders over KES 2,500
         </p>
       </div>
 
       <header className="site-header sticky top-0 z-40">
         <div className="flex flex-1 items-center">
-          <MobileMenu links={primaryNav} />
+          <MobileMenu links={[...primaryNav, collectionsNav, accountNav]} />
           <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">
             {primaryNav.map((link) => (
               <Link
@@ -26,6 +29,12 @@ export function SiteHeader() {
                 {link.label}
               </Link>
             ))}
+            <Link
+              href={collectionsNav.href}
+              className="link-quiet text-label hidden uppercase xl:inline"
+            >
+              {collectionsNav.label}
+            </Link>
           </nav>
         </div>
 
@@ -36,16 +45,28 @@ export function SiteHeader() {
           {siteName}
         </Link>
 
-        <div className="text-label flex flex-1 items-center justify-end gap-4 whitespace-nowrap uppercase sm:gap-5">
+        <div className="text-label flex flex-1 items-center justify-end gap-3 whitespace-nowrap uppercase sm:gap-5">
           <Link href="/search" className="link-quiet">
             Search
           </Link>
-          <Link href="/account" className="link-quiet hidden lg:inline">
-            Account
-          </Link>
-          <Link href="/bag" className="link-quiet">
-            Bag (0)
-          </Link>
+          <Suspense
+            fallback={
+              <Link href="/account" className="link-quiet hidden lg:inline">
+                Account
+              </Link>
+            }
+          >
+            <AccountLink />
+          </Suspense>
+          <Suspense
+            fallback={
+              <Link href="/bag" className="link-quiet">
+                Bag
+              </Link>
+            }
+          >
+            <BagLink />
+          </Suspense>
         </div>
       </header>
     </>

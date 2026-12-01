@@ -1,5 +1,5 @@
 import { createAuthClient } from "better-auth/react";
 
-export const authClient = createAuthClient({
-  baseURL: process.env.NEXT_PUBLIC_APP_URL,
-});
+// No baseURL: the client talks to /api/auth on whatever origin served the page,
+// so previews and other ports work. The server's own URL is BETTER_AUTH_URL.
+export const authClient = createAuthClient();

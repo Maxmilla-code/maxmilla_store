@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { AddToBagForm } from "@/components/add-to-bag-form";
 import { Breadcrumb } from "@/components/breadcrumb";
 import { ProductCard } from "@/components/product-card";
 import { SectionHeading } from "@/components/section-heading";
@@ -109,9 +110,7 @@ async function ProductDetail({ product }: { product: Product }) {
                   Sold out
                 </button>
               ) : (
-                <button type="button" className="btn btn-primary btn-block">
-                  Add to bag
-                </button>
+                <AddToBagForm slug={product.slug} />
               )}
             </div>
 
@@ -128,7 +127,7 @@ async function ProductDetail({ product }: { product: Product }) {
               </Disclosure>
               <Disclosure title="Shipping and returns">
                 <p>
-                  Complimentary shipping on orders over $250. Return unworn
+                  Complimentary shipping on orders over KES 2,500. Return unworn
                   items within 30 days.
                 </p>
               </Disclosure>

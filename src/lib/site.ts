@@ -9,6 +9,24 @@ export const primaryNav = [
   { label: "Accessories", href: "/accessories" },
 ] as const;
 
+// Overview of every category. The desktop header only has room for it from
+// the xl breakpoint (below that it pushes the wordmark off-centre), so the
+// header renders it separately; the mobile menu always lists it.
+export const collectionsNav = { label: "Collections", href: "/collections" } as const;
+
+// The desktop header shows "Account" or "Sign in" depending on the session (see
+// AccountLink). The mobile menu is static, so it always lists "Account"; a
+// visitor who is not signed in is redirected from /account to sign in.
+export const accountNav = { label: "Account", href: "/account" } as const;
+
+// The signed-in area's own navigation (src/components/account-nav.tsx). Add a
+// section here when its page exists.
+export const accountSections = [
+  { label: "Overview", href: "/account" },
+  { label: "Orders", href: "/account/orders" },
+  { label: "Personal details", href: "/account/details" },
+] as const;
+
 export const footerLinks = [
   {
     title: "Client Service",

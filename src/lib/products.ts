@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, lte, ne, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 
 import { db } from "@/db";
@@ -84,11 +84,14 @@ const productColumns = {
   stockQuantity: products.stockQuantity,
 };
 
-/** Rows get ids in seed order, so `id` is the "Featured" order and the tiebreak. */
+/**
+ * Rows get ids in seed order, so `id` is the "Featured" order and the tiebreak.
+ * "Newest" is by `created_at`, most recently added first.
+ */
 function orderFor(sort: ProductSort = "featured") {
   switch (sort) {
     case "newest":
-      return [desc(products.isNew), asc(products.id)];
+      return [desc(products.createdAt), asc(products.id)];
     case "price-asc":
       return [asc(products.priceCents), asc(products.id)];
     case "price-desc":
@@ -179,7 +182,7 @@ export async function getRelatedProducts(
   return rows satisfies Product[];
 }
 
-/** The homepage row: products flagged new, in "Featured" order. */
+/** The homepage row: products flagged new, most recently added first. */
 export async function getNewArrivals(limit = 8) {
   "use cache";
   cacheLife("minutes");
@@ -190,7 +193,7 @@ export async function getNewArrivals(limit = 8) {
     .from(products)
     .innerJoin(categories, eq(products.categoryId, categories.id))
     .where(eq(products.isNew, true))
-    .orderBy(asc(products.id))
+    .orderBy(...orderFor("newest"))
     .limit(limit);
 
   return rows satisfies Product[];
@@ -211,6 +214,88 @@ export async function listCategories() {
     .orderBy(asc(categories.sortOrder), asc(categories.id));
 
   return rows satisfies Category[];
+}
+
+export type SearchSort = "relevance" | Exclude<ProductSort, "featured">;
+
+export type SearchFilter = {
+  query: string;
+  /** Inclusive bounds, in cents. */
+  minCents?: number;
+  maxCents?: number;
+  sort?: SearchSort;
+};
+
+const MAX_TERMS = 6;
+
+/** Lower-cased, de-duplicated words of the query. */
+function searchTerms(query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return [...new Set(words)].slice(0, MAX_TERMS);
+}
+
+/** Escapes `\`, `%` and `_` so a word is matched literally by ILIKE. */
+const likePattern = (term: string) =>
+  `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+
+/**
+ * Every word must match the product name, its category name or description,
+ * or be its department ("women", "men"), so "leather bag" and "women coat" both
+ * work. Relevance scores name matches above category, and category above
+ * description. Not cached: queries are open-ended, and caching each one would
+ * grow the cache without bound. Call it inside a `<Suspense>` boundary.
+ */
+export async function searchProducts(
+  filter: SearchFilter,
+): Promise<Product[]> {
+  const terms = searchTerms(filter.query);
+  if (terms.length === 0) return [];
+
+  const matches = terms.map((term) => {
+    const pattern = likePattern(term);
+    const inName = ilike(products.name, pattern);
+    const inCategory = ilike(categories.name, pattern);
+    const inDescription = ilike(products.description, pattern);
+    const department = departments.find(({ slug }) => slug === term);
+    const inDepartment = department
+      ? eq(products.department, department.slug)
+      : undefined;
+
+    return {
+      any: or(inName, inCategory, inDescription, inDepartment),
+      score: sql`(case when ${inName} then 3 else 0 end
+        + case when ${inCategory} or ${inDepartment ?? sql`false`} then 2 else 0 end
+        + case when ${inDescription} then 1 else 0 end)`,
+    };
+  });
+
+  const relevance = sql`(${sql.join(
+    matches.map((match) => match.score),
+    sql` + `,
+  )}) desc`;
+
+  const rows = await db
+    .select(productColumns)
+    .from(products)
+    .innerJoin(categories, eq(products.categoryId, categories.id))
+    .where(
+      and(
+        ...matches.map((match) => match.any),
+        filter.minCents !== undefined
+          ? gte(products.priceCents, filter.minCents)
+          : undefined,
+        filter.maxCents !== undefined
+          ? lte(products.priceCents, filter.maxCents)
+          : undefined,
+      ),
+    )
+    .orderBy(
+      ...(filter.sort && filter.sort !== "relevance"
+        ? orderFor(filter.sort)
+        : [relevance, asc(products.id)]),
+    );
+
+  return rows satisfies Product[];
 }
 
 /** Slugs for `generateStaticParams`. Runs at build time, so it is not cached. */
