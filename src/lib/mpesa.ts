@@ -133,9 +133,65 @@ export const callbackUrl = (
   `${config.callbackBaseUrl}/api/mpesa/callback/${encodeURIComponent(config.callbackSecret)}`;
 
 // Never log what was sent (it holds the password and the access token) or the
-// phone number. A short, fixed description is enough to debug from.
-function logFailure(context: string, detail: string) {
-  console.error(`M-Pesa ${context} failed: ${detail}`);
+// phone number. Log only safe Daraja response fields so failures are visible.
+function safeDarajaSummary(status: number, json: unknown): Record<string, unknown> {
+  const data = (json && typeof json === "object" ? json : {}) as Record<
+    string,
+    unknown
+  >;
+  const pick = (key: string) =>
+    typeof data[key] === "string" || typeof data[key] === "number"
+      ? String(data[key]).slice(0, 200)
+      : undefined;
+
+  return {
+    status,
+    requestId: pick("requestId"),
+    ResponseCode: pick("ResponseCode"),
+    ResponseDescription: pick("ResponseDescription"),
+    CustomerMessage: pick("CustomerMessage"),
+    ResultCode: pick("ResultCode"),
+    ResultDesc: pick("ResultDesc"),
+    errorCode: pick("errorCode"),
+    errorMessage: pick("errorMessage"),
+  };
+}
+
+function logFailure(context: string, detail: Record<string, unknown> | string) {
+  console.error(`M-Pesa ${context} failed:`, detail);
+}
+
+/** Turns a rejected STK Push response into a clear, safe message for the UI. */
+function describeStkRejection(status: number, json: unknown): string {
+  const data = (json && typeof json === "object" ? json : {}) as Record<
+    string,
+    unknown
+  >;
+  const raw = [data.errorMessage, data.ResponseDescription]
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .join(" ")
+    .toLowerCase();
+
+  if (
+    raw.includes("wrong credentials") ||
+    raw.includes("invalid access token") ||
+    raw.includes("security credential")
+  ) {
+    return "M-Pesa rejected the payment request due to a store configuration error. Please try again later.";
+  }
+  if (raw.includes("already in process") || raw.includes("lock subscriber")) {
+    return "Another M-Pesa request is already open on this phone. Finish or cancel it, then try again.";
+  }
+  if (raw.includes("callbackurl")) {
+    return "M-Pesa rejected the payment callback configuration. Please try again later.";
+  }
+  if (raw.includes("phonenumber") || raw.includes("partya")) {
+    return "M-Pesa could not reach this phone number. Check the number and try again.";
+  }
+  if (status >= 500) {
+    return "M-Pesa is temporarily unavailable right now. Please try again in a moment.";
+  }
+  return "We could not reach M-Pesa to send the payment request. Please try again.";
 }
 
 async function postJson(
@@ -185,6 +241,13 @@ export async function getAccessToken(config: MpesaConfig): Promise<string> {
     },
   );
   if (!response.ok) {
+    let json: unknown = null;
+    try {
+      json = await response.json();
+    } catch {
+      // Non-JSON OAuth error body.
+    }
+    logFailure("OAuth", safeDarajaSummary(response.status, json));
     throw new Error(`OAuth request returned ${response.status}`);
   }
 
@@ -268,15 +331,22 @@ export async function stkPush(
       };
     }
 
-    // Safaricom's own wording is for logs; the customer gets a fixed message.
-    const code =
-      typeof data.errorCode === "string"
-        ? data.errorCode
-        : String(data.ResponseCode ?? "none");
-    logFailure("STK Push", `status ${status}, code ${code}`);
-    return failed;
+    // Log the sanitized Daraja response so failures are visible server-side
+    // without ever logging keys, passkeys, tokens or phone numbers.
+    logFailure("STK Push", safeDarajaSummary(status, json));
+    return { ok: false, message: describeStkRejection(status, json) };
   } catch (error) {
-    logFailure("STK Push", error instanceof Error ? error.name : "unknown");
+    const name = error instanceof Error ? error.name : "unknown";
+    logFailure("STK Push", {
+      error: name,
+      message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+    });
+    if (name === "TimeoutError" || name === "AbortError") {
+      return {
+        ok: false,
+        message: "M-Pesa took too long to respond. Please try again.",
+      };
+    }
     return failed;
   }
 }
@@ -338,10 +408,13 @@ export async function stkQuery(
     const message = String(data.errorMessage ?? "").toLowerCase();
     if (message.includes("being processed")) return { state: "pending" };
 
-    logFailure("STK Query", `status ${status}`);
+    logFailure("STK Query", safeDarajaSummary(status, json));
     return { state: "unavailable" };
   } catch (error) {
-    logFailure("STK Query", error instanceof Error ? error.name : "unknown");
+    logFailure("STK Query", {
+      error: error instanceof Error ? error.name : "unknown",
+      message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+    });
     return { state: "unavailable" };
   }
 }

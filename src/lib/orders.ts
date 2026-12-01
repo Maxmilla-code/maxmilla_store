@@ -427,7 +427,7 @@ async function dispatchPayment(paymentId: string): Promise<Dispatch> {
   if (!pushed.ok) {
     await db
       .update(payments)
-      .set({ status: "failed", resultDesc: "request not accepted" })
+      .set({ status: "failed", resultDesc: pushed.message.slice(0, 300) })
       .where(and(eq(payments.id, paymentId), eq(payments.status, "initiated")));
     return { ok: false, message: pushed.message };
   }
@@ -866,6 +866,7 @@ export type OrderView = {
   status: OrderStatus;
   totalCents: number;
   phone: string;
+  createdAt: Date;
   expiresAt: Date;
   paidAt: Date | null;
   items: {
@@ -995,6 +996,7 @@ export async function getOrderView(
     status: order.status,
     totalCents: order.totalCents,
     phone: order.phone,
+    createdAt: order.createdAt,
     expiresAt: order.expiresAt,
     paidAt: order.paidAt,
     items,
@@ -1002,7 +1004,11 @@ export async function getOrderView(
       ? {
           status: latest.status,
           receipt: latest.mpesaReceiptNumber,
-          failure: describePaymentFailure(latest.status, latest.resultCode),
+          failure: describePaymentFailure(
+            latest.status,
+            latest.resultCode,
+            latest.resultDesc,
+          ),
         }
       : null,
     expired,

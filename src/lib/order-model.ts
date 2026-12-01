@@ -117,6 +117,14 @@ export function readResultCode(code: number): ResultReading {
   }
 }
 
+const INTERNAL_FAILURE_DESCS = new Set([
+  "not configured",
+  "request not accepted",
+  "request never sent",
+  "order cancelled",
+  "hold expired",
+]);
+
 /**
  * What to tell the customer about a payment attempt that did not succeed.
  * A stored `resultCode` came from M-Pesa; without one we ended the attempt
@@ -125,11 +133,15 @@ export function readResultCode(code: number): ResultReading {
 export function describePaymentFailure(
   status: PaymentStatus,
   resultCode: number | null,
+  resultDesc?: string | null,
 ): string | null {
   if (status === "succeeded" || isLivePayment(status)) return null;
   if (resultCode !== null) return readResultCode(resultCode).message;
   if (status === "timed_out") return readResultCode(1037).message;
   if (status === "cancelled") return "The payment request was cancelled.";
+  if (resultDesc && !INTERNAL_FAILURE_DESCS.has(resultDesc)) {
+    return resultDesc;
+  }
   return "The payment request could not be sent. Please try again.";
 }
 

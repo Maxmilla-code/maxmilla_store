@@ -9,6 +9,8 @@ import {
   firstName,
   formatDate,
 } from "@/components/account-info";
+import { OrderList } from "@/components/order-list";
+import { getUserOrders } from "@/lib/orders";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = {
@@ -31,6 +33,7 @@ export default function AccountPage() {
 
 async function Overview() {
   const user = await requireUser("/account");
+  const recentOrders = await getUserOrders(user.id, 3);
 
   return (
     <>
@@ -48,6 +51,34 @@ async function Overview() {
           </Link>
         </p>
       </div>
+
+      <section aria-labelledby="recent-orders-title" className="mt-10">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 id="recent-orders-title" className="text-label uppercase">
+            Recent orders
+          </h2>
+          {recentOrders.length > 0 && (
+            <Link href="/account/orders" className="link-cta">
+              View all orders
+            </Link>
+          )}
+        </div>
+
+        {recentOrders.length === 0 ? (
+          <div className="border-line mt-4 border-y py-5">
+            <p className="text-muted">You have not placed any orders yet.</p>
+            <p className="mt-3">
+              <Link href="/new" className="link-cta">
+                Shop new arrivals
+              </Link>
+            </p>
+          </div>
+        ) : (
+          <div className="mt-4">
+            <OrderList orders={recentOrders} />
+          </div>
+        )}
+      </section>
 
       {user.role === "admin" && (
         <div className="border-line mt-8 border p-6">

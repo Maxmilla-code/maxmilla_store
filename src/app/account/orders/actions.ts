@@ -62,7 +62,8 @@ export async function retryOrderPayment(
 
   const result = await retryPayment({ userId: user.id, orderId, phone });
   refresh();
-  return result.ok ? null : { message: result.message };
+  if (!result.ok) return { message: result.message };
+  return result.notice ? { message: result.notice } : null;
 }
 
 export async function cancelOrderAction(formData: FormData): Promise<void> {

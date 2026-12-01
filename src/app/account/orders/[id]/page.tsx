@@ -37,16 +37,26 @@ export default function OrderPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <>
-          <h1 className="text-heading uppercase">Order</h1>
-          <AccountSkeleton rows={3} />
-        </>
-      }
-    >
-      <Order params={params} />
-    </Suspense>
+    <>
+      <p className="mb-4">
+        <Link
+          href="/account/orders"
+          className="text-label text-muted link-quiet uppercase"
+        >
+          &larr; All orders
+        </Link>
+      </p>
+      <Suspense
+        fallback={
+          <>
+            <h1 className="text-heading uppercase">Order</h1>
+            <AccountSkeleton rows={3} />
+          </>
+        }
+      >
+        <Order params={params} />
+      </Suspense>
+    </>
   );
 }
 
@@ -306,6 +316,31 @@ async function Order({ params }: { params: Promise<{ id: string }> }) {
       </div>
 
       <Items order={order} />
+
+      {!confirmed && (
+        <section aria-labelledby="order-details-title" className="mt-10">
+          <h2 id="order-details-title" className="text-label uppercase">
+            Order details
+          </h2>
+          <div className="mt-4">
+            <InfoList>
+              <InfoRow label="Order number" value={String(order.number)} />
+              <InfoRow label="Status" value={orderStatusLabel[order.status]} />
+              <InfoRow
+                label="Placed on"
+                value={formatDateTime(order.createdAt)}
+              />
+              <InfoRow label="Phone" value={maskPhone(order.phone)} />
+              {order.payment?.receipt && (
+                <InfoRow
+                  label="M-Pesa receipt"
+                  value={order.payment.receipt}
+                />
+              )}
+            </InfoList>
+          </div>
+        </section>
+      )}
     </>
   );
 }
