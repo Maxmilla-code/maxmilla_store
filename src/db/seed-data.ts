@@ -1,9 +1,14 @@
-// Sample catalogue content, loaded by scripts/seed.ts. Prices are in
-// dollars here for readability and stored as integer cents.
+// Sample catalogue content, loaded by scripts/seed.ts. Prices are in whole
+// Kenyan shillings (KES) here for readability and stored as integer cents.
 // Images are free-to-use photos from Unsplash (https://unsplash.com/license);
 // only the photo id is kept, and the URL is built with unsplash() at seed time.
 // Array order is the default "Featured" order: products are inserted in this
 // order, so their ids follow it.
+
+// Sample products are dated one day apart, the first listed being the newest,
+// so "Newest" matches the "Featured" order. A fixed date keeps seeding
+// repeatable.
+export const SEED_NEWEST_AT = "2026-11-30T09:00:00Z";
 
 export type SeedCategory = {
   slug: string;
@@ -17,7 +22,7 @@ export type SeedProduct = {
   name: string;
   category: string;
   department: "women" | "men";
-  /** Whole dollars. */
+  /** Whole shillings (KES). */
   price: number;
   photoId: string;
   alt: string;

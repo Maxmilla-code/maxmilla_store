@@ -10,7 +10,11 @@
 import { sql } from "drizzle-orm";
 
 import { db } from "../src/db";
-import { seedCategories, seedProducts } from "../src/db/seed-data";
+import {
+  SEED_NEWEST_AT,
+  seedCategories,
+  seedProducts,
+} from "../src/db/seed-data";
 import { categories, products } from "../src/db/schema";
 import { unsplash } from "../src/lib/catalog";
 
@@ -37,7 +41,10 @@ async function main() {
     seedCategories.map((row) => [row.slug, row.description]),
   );
 
-  const rows = seedProducts.map((product) => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const newestAt = new Date(SEED_NEWEST_AT).getTime();
+
+  const rows = seedProducts.map((product, index) => {
     const categoryId = categoryIds.get(product.category);
     if (categoryId === undefined) {
       throw new Error(
@@ -56,6 +63,8 @@ async function main() {
       imageAlt: product.alt,
       isNew: product.isNew ?? false,
       stockQuantity: product.stock,
+      // One day apart, first listed newest, so "Newest" matches "Featured".
+      createdAt: new Date(newestAt - index * DAY_MS),
     };
   });
 
@@ -75,6 +84,7 @@ async function main() {
         imageAlt: excluded("image_alt"),
         isNew: excluded("is_new"),
         stockQuantity: excluded("stock_quantity"),
+        createdAt: excluded("created_at"),
       },
     });
 

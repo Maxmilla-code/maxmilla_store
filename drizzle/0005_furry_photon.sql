@@ -1,0 +1,2 @@
+ALTER TABLE "categories" DROP CONSTRAINT "categories_slug_not_reserved";--> statement-breakpoint
+ALTER TABLE "categories" ADD CONSTRAINT "categories_slug_not_reserved" CHECK ("categories"."slug" not in ('new', 'women', 'men', 'collections', 'search', 'products', 'api', 'account', 'admin', 'sign-in', 'sign-up', 'bag'));

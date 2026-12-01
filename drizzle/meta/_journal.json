@@ -8,6 +8,48 @@
       "when": 1795996692875,
       "tag": "0000_new_spitfire",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796021733662,
+      "tag": "0001_round_colonel_america",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796022190133,
+      "tag": "0002_friendly_sprite",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796022880564,
+      "tag": "0003_quick_angel",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796041109344,
+      "tag": "0004_public_quasar",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796051398650,
+      "tag": "0005_furry_photon",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796072268692,
+      "tag": "0006_lying_ulik",
+      "breakpoints": true
     }
   ]
 }

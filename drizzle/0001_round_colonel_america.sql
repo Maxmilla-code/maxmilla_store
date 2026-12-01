@@ -1,0 +1,1 @@
+ALTER TABLE "categories" ADD CONSTRAINT "categories_slug_not_reserved" CHECK ("categories"."slug" not in ('new', 'women', 'men'));
