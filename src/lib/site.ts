@@ -27,6 +27,16 @@ export const accountSections = [
   { label: "Personal details", href: "/account/details" },
 ] as const;
 
+// The admin area's own navigation (src/app/admin/layout.tsx). Kept apart from
+// accountSections so customer and admin nav never mix.
+export const adminSections = [
+  { label: "Overview", href: "/admin" },
+  { label: "Products", href: "/admin/products" },
+  { label: "Categories", href: "/admin/categories" },
+  { label: "Stock", href: "/admin/stock" },
+  { label: "Orders", href: "/admin/orders" },
+] as const;
+
 export const footerLinks = [
   {
     title: "Client Service",

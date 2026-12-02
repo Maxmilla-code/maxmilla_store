@@ -14,6 +14,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { updateTag } from "next/cache";
 
 import { db } from "@/db";
 import {
@@ -22,6 +23,7 @@ import {
   orders,
   payments,
   products,
+  user,
 } from "@/db/schema";
 import { transaction, type Tx } from "@/db/tx";
 import { MAX_LINE_QUANTITY, MAX_LINES, type StoredLine } from "@/lib/bag-model";
@@ -53,6 +55,24 @@ const LIVE: PaymentStatus[] = ["initiated", "pending"];
 /** A payment row with no Daraja ids after this long was never sent. */
 const STALE_INITIATED_MS = 2 * 60 * 1000;
 
+/** Prefixed on payments left `initiated` after an uncertain STK Push response. */
+const UNCERTAIN_PUSH_DESC = "uncertain: no response from M-Pesa";
+
+/** Late re-reserve failed because stock was gone — not a transient DB error. */
+class StockShortfall extends Error {
+  constructor() {
+    super("stock shortfall");
+  }
+}
+
+/** Catalogue pages cache stock; invalidate after reserve/release. */
+function invalidateProductCaches(slugs: readonly string[]) {
+  updateTag("products");
+  for (const slug of slugs) {
+    updateTag(`product:${slug}`);
+  }
+}
+
 const ORDER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const isOrderId = (value: unknown): value is string =>
@@ -75,23 +95,27 @@ const isUniqueViolation = (error: unknown) => errorCode(error) === "23505";
 // ------------------------------------------------------------- releasing -----
 
 /**
- * Ends an open order and gives its held stock back, once. Returns false when
- * the order was no longer open (someone else got there first).
+ * Ends an open order and gives its held stock back, once. Returns closed:false
+ * when the order was no longer open (someone else got there first).
  */
 async function closeOrder(
   tx: Tx,
   orderId: string,
   status: "cancelled" | "expired",
-): Promise<boolean> {
+): Promise<{ closed: boolean; slugs: string[] }> {
   const [closed] = await tx
     .update(orders)
     .set({ status, stockReleasedAt: sql`now()` })
     .where(and(eq(orders.id, orderId), eq(orders.status, "pending_payment")))
     .returning({ id: orders.id });
-  if (!closed) return false;
+  if (!closed) return { closed: false, slugs: [] };
 
   const items = await tx
-    .select({ productId: orderItems.productId, quantity: orderItems.quantity })
+    .select({
+      productId: orderItems.productId,
+      quantity: orderItems.quantity,
+      slug: orderItems.slug,
+    })
     .from(orderItems)
     .where(eq(orderItems.orderId, orderId))
     .orderBy(asc(orderItems.productId));
@@ -112,7 +136,7 @@ async function closeOrder(
     })
     .where(and(eq(payments.orderId, orderId), inArray(payments.status, LIVE)));
 
-  return true;
+  return { closed: true, slugs: items.map((item) => item.slug) };
 }
 
 // ------------------------------------------------------------- checkout -----
@@ -218,12 +242,19 @@ export async function createCheckout(input: {
   );
 
   type Created =
-    | { kind: "existing"; orderId: string }
-    | { kind: "created"; orderId: string; paymentId: string };
+    | { kind: "existing"; orderId: string; releasedSlugs: string[] }
+    | {
+        kind: "created";
+        orderId: string;
+        paymentId: string;
+        slugs: string[];
+        releasedSlugs: string[];
+      };
 
   let created: Created;
   try {
     created = await transaction(async (tx): Promise<Created> => {
+      let releasedSlugs: string[] = [];
       // An open order from before: keep it if its prompt is live, else rebuild
       // from the current bag.
       const [open] = await tx
@@ -237,8 +268,11 @@ export async function createCheckout(input: {
           .from(payments)
           .where(and(eq(payments.orderId, open.id), inArray(payments.status, LIVE)))
           .limit(1);
-        if (live) return { kind: "existing", orderId: open.id };
-        await closeOrder(tx, open.id, "cancelled");
+        if (live) {
+          return { kind: "existing", orderId: open.id, releasedSlugs: [] };
+        }
+        const released = await closeOrder(tx, open.id, "cancelled");
+        releasedSlugs = released.slugs;
       }
 
       const reserved: {
@@ -354,7 +388,13 @@ export async function createCheckout(input: {
         .values({ orderId: order.id, amountKes, phone })
         .returning({ id: payments.id });
 
-      return { kind: "created", orderId: order.id, paymentId: payment.id };
+      return {
+        kind: "created",
+        orderId: order.id,
+        paymentId: payment.id,
+        slugs: reserved.map((item) => item.slug),
+        releasedSlugs,
+      };
     });
   } catch (error) {
     if (isRefusal(error)) return unwrapRefusal(error).result;
@@ -377,9 +417,15 @@ export async function createCheckout(input: {
     };
   }
 
+  if (created.releasedSlugs.length > 0) {
+    invalidateProductCaches(created.releasedSlugs);
+  }
+
   if (created.kind === "existing") {
     return { ok: true, orderId: created.orderId, notice: null };
   }
+
+  invalidateProductCaches(created.slugs);
 
   const sent = await dispatchPayment(created.paymentId);
   return {
@@ -425,6 +471,15 @@ async function dispatchPayment(paymentId: string): Promise<Dispatch> {
   });
 
   if (!pushed.ok) {
+    if (pushed.reason === "uncertain") {
+      // Daraja may still have accepted the push. Keep `initiated` so we do not
+      // claim "never sent", and so a later cancel still leaves room for ops.
+      await db
+        .update(payments)
+        .set({ resultDesc: UNCERTAIN_PUSH_DESC })
+        .where(and(eq(payments.id, paymentId), eq(payments.status, "initiated")));
+      return { ok: false, message: pushed.message };
+    }
     await db
       .update(payments)
       .set({ status: "failed", resultDesc: pushed.message.slice(0, 300) })
@@ -432,15 +487,35 @@ async function dispatchPayment(paymentId: string): Promise<Dispatch> {
     return { ok: false, message: pushed.message };
   }
 
-  await db
+  const [pending] = await db
     .update(payments)
     .set({
       status: "pending",
       merchantRequestId: pushed.merchantRequestId,
       checkoutRequestId: pushed.checkoutRequestId,
     })
-    .where(and(eq(payments.id, paymentId), eq(payments.status, "initiated")));
-  return { ok: true };
+    .where(and(eq(payments.id, paymentId), eq(payments.status, "initiated")))
+    .returning({ id: payments.id });
+  if (pending) return { ok: true };
+
+  // Order was closed while Daraja accepted the push. Still store the ids so a
+  // late callback / STK Query can match this payment (late-success path).
+  const [stored] = await db
+    .update(payments)
+    .set({
+      merchantRequestId: pushed.merchantRequestId,
+      checkoutRequestId: pushed.checkoutRequestId,
+    })
+    .where(
+      and(eq(payments.id, paymentId), isNull(payments.checkoutRequestId)),
+    )
+    .returning({ id: payments.id });
+  if (!stored) {
+    console.error("STK Push accepted but CheckoutRequestID was not stored", {
+      paymentId,
+    });
+  }
+  return { ok: false, message: "This payment is no longer waiting." };
 }
 
 export type RetryResult =
@@ -523,15 +598,17 @@ export async function cancelOrder(input: {
   orderId: string;
 }): Promise<boolean> {
   if (!isOrderId(input.orderId)) return false;
-  return transaction(async (tx) => {
+  const result = await transaction(async (tx) => {
     const [order] = await tx
       .select({ id: orders.id })
       .from(orders)
       .where(and(eq(orders.id, input.orderId), eq(orders.userId, input.userId)))
       .for("update");
-    if (!order) return false;
+    if (!order) return { closed: false, slugs: [] as string[] };
     return closeOrder(tx, order.id, "cancelled");
   });
+  if (result.closed) invalidateProductCaches(result.slugs);
+  return result.closed;
 }
 
 type Detail = {
@@ -572,106 +649,127 @@ export async function settlePayment(
   }
 
   try {
-    return await transaction(async (tx): Promise<Settled> => {
-      // A success is accepted while the attempt is live, and also after we gave
-      // up on it ourselves (no result code from M-Pesa yet).
-      const [paid] = await tx
-        .update(payments)
-        .set({
-          status: "succeeded",
-          resultCode: 0,
-          resultDesc: detail.resultDesc,
-          mpesaReceiptNumber: detail.receipt,
-        })
-        .where(
-          and(
-            eq(payments.id, paymentId),
-            ne(payments.status, "succeeded"),
-            or(inArray(payments.status, LIVE), isNull(payments.resultCode)),
-          ),
-        )
-        .returning({ orderId: payments.orderId });
+    const result = await transaction(
+      async (tx): Promise<{ settled: Settled; lateSlugs: string[] }> => {
+        // A success is accepted while the attempt is live, and also after we gave
+        // up on it ourselves (no result code from M-Pesa yet).
+        const [paid] = await tx
+          .update(payments)
+          .set({
+            status: "succeeded",
+            resultCode: 0,
+            resultDesc: detail.resultDesc,
+            mpesaReceiptNumber: detail.receipt,
+          })
+          .where(
+            and(
+              eq(payments.id, paymentId),
+              ne(payments.status, "succeeded"),
+              or(inArray(payments.status, LIVE), isNull(payments.resultCode)),
+            ),
+          )
+          .returning({ orderId: payments.orderId });
 
-      if (!paid) {
-        // Already settled. A later callback may still carry the receipt number.
-        if (detail.receipt) {
-          await tx
-            .update(payments)
-            .set({ mpesaReceiptNumber: detail.receipt })
-            .where(
-              and(
-                eq(payments.id, paymentId),
-                eq(payments.status, "succeeded"),
-                isNull(payments.mpesaReceiptNumber),
-              ),
-            );
+        if (!paid) {
+          // Already settled. A later callback may still carry the receipt number.
+          if (detail.receipt) {
+            await tx
+              .update(payments)
+              .set({ mpesaReceiptNumber: detail.receipt })
+              .where(
+                and(
+                  eq(payments.id, paymentId),
+                  eq(payments.status, "succeeded"),
+                  isNull(payments.mpesaReceiptNumber),
+                ),
+              );
+          }
+          return { settled: "duplicate", lateSlugs: [] };
         }
-        return "duplicate";
-      }
 
-      const [order] = await tx
-        .update(orders)
-        .set({ status: "paid", paidAt: sql`now()` })
-        .where(
-          and(eq(orders.id, paid.orderId), eq(orders.status, "pending_payment")),
-        )
-        .returning({ id: orders.id });
-      if (order) return "paid";
+        const [order] = await tx
+          .update(orders)
+          .set({ status: "paid", paidAt: sql`now()` })
+          .where(
+            and(
+              eq(orders.id, paid.orderId),
+              eq(orders.status, "pending_payment"),
+            ),
+          )
+          .returning({ id: orders.id });
+        if (order) return { settled: "paid", lateSlugs: [] };
 
-      const [current] = await tx
-        .select({ status: orders.status })
-        .from(orders)
-        .where(eq(orders.id, paid.orderId));
+        const [current] = await tx
+          .select({ status: orders.status })
+          .from(orders)
+          .where(eq(orders.id, paid.orderId));
 
-      if (current?.status === "paid") {
-        // Two attempts for one order both succeeded. Needs a refund by hand.
-        console.error("Order paid twice", { orderId: paid.orderId, paymentId });
-        return "paid-twice";
-      }
+        if (current?.status === "paid") {
+          // Two attempts for one order both succeeded. Needs a refund by hand.
+          console.error("Order paid twice", {
+            orderId: paid.orderId,
+            paymentId,
+          });
+          return { settled: "paid-twice", lateSlugs: [] };
+        }
 
-      // The hold ended before the money arrived. Take the stock back if it is
-      // still there; otherwise the order waits for a person.
-      class Short extends Error {}
-      try {
-        await tx.transaction(async (inner) => {
-          const items = await inner
+        // The hold ended before the money arrived. Take the stock back if it is
+        // still there; otherwise the order waits for a person.
+        try {
+          const items = await tx
             .select({
               productId: orderItems.productId,
               quantity: orderItems.quantity,
+              slug: orderItems.slug,
             })
             .from(orderItems)
             .where(eq(orderItems.orderId, paid.orderId))
             .orderBy(asc(orderItems.productId));
-          for (const item of items) {
-            const [taken] = await inner
-              .update(products)
+
+          await tx.transaction(async (inner) => {
+            for (const item of items) {
+              const [taken] = await inner
+                .update(products)
+                .set({
+                  stockQuantity: sql`${products.stockQuantity} - ${item.quantity}`,
+                })
+                .where(
+                  and(
+                    eq(products.id, item.productId),
+                    gte(products.stockQuantity, item.quantity),
+                  ),
+                )
+                .returning({ id: products.id });
+              if (!taken) throw new StockShortfall();
+            }
+            await inner
+              .update(orders)
               .set({
-                stockQuantity: sql`${products.stockQuantity} - ${item.quantity}`,
+                status: "paid",
+                paidAt: sql`now()`,
+                stockReleasedAt: null,
               })
-              .where(
-                and(
-                  eq(products.id, item.productId),
-                  gte(products.stockQuantity, item.quantity),
-                ),
-              )
-              .returning({ id: products.id });
-            if (!taken) throw new Short();
-          }
-          await inner
+              .where(eq(orders.id, paid.orderId));
+          });
+          return {
+            settled: "paid-late",
+            lateSlugs: items.map((item) => item.slug),
+          };
+        } catch (error) {
+          if (!(error instanceof StockShortfall)) throw error;
+          await tx
             .update(orders)
-            .set({ status: "paid", paidAt: sql`now()`, stockReleasedAt: null })
+            .set({ status: "needs_refund", paidAt: sql`now()` })
             .where(eq(orders.id, paid.orderId));
-        });
-        return "paid-late";
-      } catch {
-        await tx
-          .update(orders)
-          .set({ status: "needs_refund", paidAt: sql`now()` })
-          .where(eq(orders.id, paid.orderId));
-        console.error("Late payment, stock gone", { orderId: paid.orderId });
-        return "needs-refund";
-      }
-    });
+          console.error("Late payment, stock gone", { orderId: paid.orderId });
+          return { settled: "needs-refund", lateSlugs: [] };
+        }
+      },
+    );
+    if (result.settled === "paid-late" && result.lateSlugs.length > 0) {
+      invalidateProductCaches(result.lateSlugs);
+    }
+    return result.settled;
   } catch (error) {
     if (isUniqueViolation(error)) {
       // The receipt number belongs to another payment: not ours to believe.
@@ -743,11 +841,18 @@ export async function reconcileOrder(orderId: string): Promise<void> {
     .limit(1);
 
   if (live?.status === "initiated" && now - live.createdAt.getTime() > STALE_INITIATED_MS) {
-    await settlePayment(live.id, "failed", {
-      resultCode: null,
-      resultDesc: "request never sent",
-      receipt: null,
-    });
+    const uncertain =
+      typeof live.resultDesc === "string" &&
+      live.resultDesc.startsWith("uncertain:");
+    // Uncertain pushes may still be live at Daraja; wait for hold expiry rather
+    // than claiming "never sent" and orphaning a possible callback id later.
+    if (!uncertain) {
+      await settlePayment(live.id, "failed", {
+        resultCode: null,
+        resultDesc: "request never sent",
+        receipt: null,
+      });
+    }
   }
 
   if (live?.status === "pending" && live.checkoutRequestId) {
@@ -764,7 +869,10 @@ export async function reconcileOrder(orderId: string): Promise<void> {
 
   if (expired) {
     // A no-op if the query above just found the order paid.
-    await transaction((tx) => closeOrder(tx, orderId, "expired"));
+    const released = await transaction((tx) =>
+      closeOrder(tx, orderId, "expired"),
+    );
+    if (released.closed) invalidateProductCaches(released.slugs);
   }
 }
 
@@ -1018,5 +1126,154 @@ export async function getOrderView(
       !expired &&
       !live &&
       attempts.length < MAX_PAYMENT_ATTEMPTS,
+  };
+}
+
+// ------------------------------------------------------------ admin views -----
+
+export type AdminOrderSummary = OrderSummary & {
+  customerName: string;
+  customerEmail: string;
+};
+
+export type AdminOrderView = OrderView & {
+  customer: { id: string; name: string; email: string };
+};
+
+/** All customers' orders, newest first. Admin gate is at the page. */
+export async function listAllOrders(limit = 100): Promise<AdminOrderSummary[]> {
+  const rows = await db
+    .select({
+      id: orders.id,
+      number: orders.number,
+      status: orders.status,
+      totalCents: orders.totalCents,
+      createdAt: orders.createdAt,
+      paidAt: orders.paidAt,
+      customerName: user.name,
+      customerEmail: user.email,
+    })
+    .from(orders)
+    .innerJoin(user, eq(user.id, orders.userId))
+    .orderBy(desc(orders.createdAt))
+    .limit(limit);
+
+  if (rows.length === 0) return [];
+
+  const items = await db
+    .select({
+      orderId: orderItems.orderId,
+      name: orderItems.name,
+      quantity: orderItems.quantity,
+    })
+    .from(orderItems)
+    .where(
+      inArray(
+        orderItems.orderId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .orderBy(asc(orderItems.id));
+
+  const byOrder = new Map<string, { count: number; names: string[] }>();
+  for (const item of items) {
+    const entry = byOrder.get(item.orderId) ?? { count: 0, names: [] };
+    entry.count += item.quantity;
+    entry.names.push(item.name);
+    byOrder.set(item.orderId, entry);
+  }
+
+  return rows.map((row) => {
+    const summary = byOrder.get(row.id);
+    return {
+      id: row.id,
+      number: row.number,
+      status: row.status,
+      totalCents: row.totalCents,
+      createdAt: row.createdAt,
+      paidAt: row.paidAt,
+      customerName: row.customerName,
+      customerEmail: row.customerEmail,
+      itemCount: summary?.count ?? 0,
+      itemNames: summary?.names ?? [],
+    };
+  });
+}
+
+/** Any order by id for admin detail. No ownership filter. */
+export async function getAdminOrderView(
+  orderId: string,
+): Promise<AdminOrderView | null> {
+  if (!isOrderId(orderId)) return null;
+
+  const [row] = await db
+    .select({
+      order: orders,
+      customerId: user.id,
+      customerName: user.name,
+      customerEmail: user.email,
+    })
+    .from(orders)
+    .innerJoin(user, eq(user.id, orders.userId))
+    .where(eq(orders.id, orderId));
+  if (!row) return null;
+
+  const order = row.order;
+  const [items, attempts] = await Promise.all([
+    db
+      .select({
+        slug: orderItems.slug,
+        name: orderItems.name,
+        quantity: orderItems.quantity,
+        unitPriceCents: orderItems.unitPriceCents,
+        lineTotalCents: orderItems.lineTotalCents,
+      })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, order.id))
+      .orderBy(asc(orderItems.id)),
+    db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, order.id))
+      .orderBy(desc(payments.createdAt)),
+  ]);
+
+  const latest = attempts[0] ?? null;
+  const live = attempts.some((attempt) => LIVE.includes(attempt.status));
+  const expired = order.expiresAt.getTime() <= Date.now();
+
+  return {
+    id: order.id,
+    number: order.number,
+    status: order.status,
+    totalCents: order.totalCents,
+    phone: order.phone,
+    createdAt: order.createdAt,
+    expiresAt: order.expiresAt,
+    paidAt: order.paidAt,
+    items,
+    payment: latest
+      ? {
+          status: latest.status,
+          receipt: latest.mpesaReceiptNumber,
+          failure: describePaymentFailure(
+            latest.status,
+            latest.resultCode,
+            latest.resultDesc,
+          ),
+        }
+      : null,
+    expired,
+    attemptsLeft: Math.max(0, MAX_PAYMENT_ATTEMPTS - attempts.length),
+    canRetry:
+      order.status === "pending_payment" &&
+      !expired &&
+      !live &&
+      attempts.length < MAX_PAYMENT_ATTEMPTS,
+    customer: {
+      id: row.customerId,
+      name: row.customerName,
+      email: row.customerEmail,
+    },
   };
 }

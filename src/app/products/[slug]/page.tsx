@@ -8,6 +8,7 @@ import { AddToBagForm } from "@/components/add-to-bag-form";
 import { Breadcrumb } from "@/components/breadcrumb";
 import { ProductCard } from "@/components/product-card";
 import { SectionHeading } from "@/components/section-heading";
+import { StockStatus } from "@/components/stock-status";
 import { formatPrice } from "@/lib/catalog";
 import {
   departments,
@@ -16,7 +17,6 @@ import {
   getStock,
   listProductSlugs,
   type Product,
-  type StockStatus,
 } from "@/lib/products";
 
 type Params = Promise<{ slug: string }>;
@@ -79,7 +79,9 @@ async function ProductDetail({ product }: { product: Product }) {
               fill
               priority
               sizes="(min-width: 1024px) 58vw, 100vw"
-              className="object-cover mix-blend-multiply"
+              className={`object-cover mix-blend-multiply ${
+                stock.status === "out-of-stock" ? "opacity-40" : ""
+              }`}
             />
           </div>
 
@@ -88,13 +90,13 @@ async function ProductDetail({ product }: { product: Product }) {
               <Link href={categoryHref} className="link-quiet">
                 {category.label}
               </Link>
-              {product.isNew && " · New"}
+              {product.isNew && stock.status !== "out-of-stock" && " · New"}
             </p>
             <h1 id="product-title" className="text-heading mt-3">
               {product.name}
             </h1>
             <p className="text-title mt-4">{formatPrice(product.priceCents)}</p>
-            <StockState status={stock.status} label={stock.label} />
+            <StockStatus status={stock.status} label={stock.label} />
 
             <p className="text-muted mt-6 max-w-reading">
               {product.description}
@@ -160,21 +162,6 @@ async function ProductDetail({ product }: { product: Product }) {
         </section>
       )}
     </>
-  );
-}
-
-function StockState({ status, label }: { status: StockStatus; label: string }) {
-  const dot = {
-    "in-stock": "bg-accent",
-    "low-stock": "bg-foreground",
-    "out-of-stock": "bg-line-strong",
-  }[status];
-
-  return (
-    <p className="text-caption mt-3 flex items-center gap-2">
-      <span aria-hidden className={`size-2 rounded-full ${dot}`} />
-      {label}
-    </p>
   );
 }
 

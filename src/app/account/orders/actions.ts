@@ -2,7 +2,12 @@
 
 import { refresh } from "next/cache";
 
-import { readBag, writeBag } from "@/lib/bag";
+import {
+  hasSettledBag,
+  markBagSettled,
+  readBag,
+  writeBag,
+} from "@/lib/bag";
 import type { OrderStatus, PaymentStatus } from "@/lib/order-model";
 import {
   cancelOrder,
@@ -80,11 +85,14 @@ const SETTLE_WINDOW_MS = 15 * 60 * 1000;
 /**
  * After a payment, takes what was bought out of the bag (and nothing else: the
  * customer may have added more while paying). Only a paid order, only just
- * after it was paid, and the page asks once per order per browser session.
+ * after it was paid. Idempotent via an HttpOnly settled-orders cookie (session
+ * storage alone is not enough across tabs).
  */
 export async function settleBag(orderId: string): Promise<void> {
   if (!isOrderId(orderId)) return;
   const user = await requireUser(returnTo(orderId));
+
+  if (await hasSettledBag(orderId)) return;
 
   const order = await getOrderView(user.id, orderId);
   if (
@@ -105,7 +113,11 @@ export async function settleBag(orderId: string): Promise<void> {
     }))
     .filter((line) => line.quantity > 0);
 
-  if (remaining.length !== stored.length || remaining.some((line, i) => line.quantity !== stored[i].quantity)) {
+  if (
+    remaining.length !== stored.length ||
+    remaining.some((line, i) => line.quantity !== stored[i].quantity)
+  ) {
     await writeBag(remaining);
   }
+  await markBagSettled(orderId);
 }

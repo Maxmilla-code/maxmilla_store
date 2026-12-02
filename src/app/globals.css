@@ -140,9 +140,9 @@
 
   html {
     -webkit-text-size-adjust: 100%;
-  }
+}
 
-  body {
+body {
     @apply bg-background text-foreground font-sans text-body antialiased;
   }
 

@@ -13,17 +13,23 @@ type Section = { label: string; href: string };
 function NavList({
   sections,
   pathname,
+  label,
 }: {
   sections: readonly Section[];
   pathname: string | null;
+  label: string;
 }) {
   return (
-    <nav aria-label="Account">
+    <nav aria-label={label}>
       <ul className="border-line flex gap-6 overflow-x-auto border-b lg:flex-col lg:gap-0 lg:overflow-visible lg:border-b-0">
         {sections.map((section) => {
+          // Overview roots (/account, /admin) are exact-only so nested routes
+          // do not keep them marked current.
+          const isRoot =
+            section.href === "/account" || section.href === "/admin";
           const current =
             pathname === section.href ||
-            (section.href !== "/account" &&
+            (!isRoot &&
               pathname !== null &&
               pathname.startsWith(`${section.href}/`));
           return (
@@ -49,15 +55,25 @@ function NavList({
 
 // Reads the pathname, which a route with a dynamic segment (an order page) only
 // knows at request time, so render it inside <Suspense> with AccountNavFallback.
-export function AccountNav({ sections }: { sections: readonly Section[] }) {
-  return <NavList sections={sections} pathname={usePathname()} />;
+export function AccountNav({
+  sections,
+  label = "Account",
+}: {
+  sections: readonly Section[];
+  label?: string;
+}) {
+  return (
+    <NavList sections={sections} pathname={usePathname()} label={label} />
+  );
 }
 
 /** The same links with nothing marked current, for the <Suspense> fallback. */
 export function AccountNavFallback({
   sections,
+  label = "Account",
 }: {
   sections: readonly Section[];
+  label?: string;
 }) {
-  return <NavList sections={sections} pathname={null} />;
+  return <NavList sections={sections} pathname={null} label={label} />;
 }

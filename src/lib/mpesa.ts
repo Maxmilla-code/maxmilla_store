@@ -273,7 +273,13 @@ export async function getAccessToken(config: MpesaConfig): Promise<string> {
 
 export type StkPushResult =
   | { ok: true; merchantRequestId: string; checkoutRequestId: string }
-  | { ok: false; message: string };
+  /** Daraja clearly rejected the request; safe to mark the payment failed. */
+  | { ok: false; reason: "rejected"; message: string }
+  /**
+   * Transport/timeout: the push may still have been accepted. Do not mark the
+   * payment failed or invent a CheckoutRequestID — leave it initiated.
+   */
+  | { ok: false; reason: "uncertain"; message: string };
 
 /**
  * Asks Safaricom to show the PIN prompt. `ok` only means the request was
@@ -289,12 +295,6 @@ export async function stkPush(
     accountReference: string;
   },
 ): Promise<StkPushResult> {
-  const failed: StkPushResult = {
-    ok: false,
-    message:
-      "We could not reach M-Pesa to send the payment request. Please try again.",
-  };
-
   try {
     const token = await getAccessToken(config);
     const timestamp = darajaTimestamp();
@@ -334,7 +334,11 @@ export async function stkPush(
     // Log the sanitized Daraja response so failures are visible server-side
     // without ever logging keys, passkeys, tokens or phone numbers.
     logFailure("STK Push", safeDarajaSummary(status, json));
-    return { ok: false, message: describeStkRejection(status, json) };
+    return {
+      ok: false,
+      reason: "rejected",
+      message: describeStkRejection(status, json),
+    };
   } catch (error) {
     const name = error instanceof Error ? error.name : "unknown";
     logFailure("STK Push", {
@@ -344,10 +348,17 @@ export async function stkPush(
     if (name === "TimeoutError" || name === "AbortError") {
       return {
         ok: false,
-        message: "M-Pesa took too long to respond. Please try again.",
+        reason: "uncertain",
+        message:
+          "M-Pesa took too long to respond. Wait for the prompt on your phone, or try again in a few minutes.",
       };
     }
-    return failed;
+    return {
+      ok: false,
+      reason: "uncertain",
+      message:
+        "We could not reach M-Pesa to send the payment request. Please try again shortly.",
+    };
   }
 }
 

@@ -25,12 +25,39 @@ import {
 // from the database again each time (see `getLiveProducts`).
 
 export const BAG_COOKIE = "bag";
+/** Order ids whose purchases were already removed from the bag cookie. */
+export const BAG_SETTLED_COOKIE = "bagSettled";
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
+/** Matches the settleBag time window on the order page. */
+const SETTLED_COOKIE_MAX_AGE = 15 * 60;
+const ORDER_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseSettledOrderIds(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (id): id is string => typeof id === "string" && ORDER_ID.test(id),
+    );
+  } catch {
+    return [];
+  }
+}
 
 /** The stored lines. Reads `cookies()`, so call it inside `<Suspense>`. */
 export async function readBag(): Promise<StoredLine[]> {
   const jar = await cookies();
   return parseBag(jar.get(BAG_COOKIE)?.value);
+}
+
+/** True when this browser already applied settleBag for the order. */
+export async function hasSettledBag(orderId: string): Promise<boolean> {
+  const jar = await cookies();
+  return parseSettledOrderIds(jar.get(BAG_SETTLED_COOKIE)?.value).includes(
+    orderId,
+  );
 }
 
 /** Server Actions only: cookies cannot be set while a page renders. */
@@ -46,6 +73,21 @@ export async function writeBag(lines: readonly StoredLine[]) {
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: THIRTY_DAYS,
+  });
+}
+
+/** Records that purchased lines for this order were removed from the bag. */
+export async function markBagSettled(orderId: string) {
+  const jar = await cookies();
+  const existing = parseSettledOrderIds(jar.get(BAG_SETTLED_COOKIE)?.value);
+  if (existing.includes(orderId)) return;
+  const next = [...existing, orderId].slice(-30);
+  jar.set(BAG_SETTLED_COOKIE, JSON.stringify(next), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SETTLED_COOKIE_MAX_AGE,
   });
 }
 

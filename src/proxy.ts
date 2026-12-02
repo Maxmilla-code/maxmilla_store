@@ -22,5 +22,14 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/account/:path*", "/admin/:path*", "/checkout"],
+  // Exact `/account` and `/admin` are listed separately: `:path*` alone does
+  // not always match the section root. Cookie check only — role is verified
+  // in each page/action via requireAdmin / requireUser.
+  matcher: [
+    "/account",
+    "/account/:path*",
+    "/admin",
+    "/admin/:path*",
+    "/checkout",
+  ],
 };
