@@ -4,8 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { AddToBagForm } from "@/components/add-to-bag-form";
 import { Breadcrumb } from "@/components/breadcrumb";
+import { ProductBagCta } from "@/components/product-bag-cta";
 import { ProductCard } from "@/components/product-card";
 import { SectionHeading } from "@/components/section-heading";
 import { StockStatus } from "@/components/stock-status";
@@ -112,7 +112,7 @@ async function ProductDetail({ product }: { product: Product }) {
                   Sold out
                 </button>
               ) : (
-                <AddToBagForm slug={product.slug} />
+                <ProductBagCta slug={product.slug} />
               )}
             </div>
 

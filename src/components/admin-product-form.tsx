@@ -10,6 +10,7 @@ import {
   type ProductFormState,
 } from "@/app/admin/products/actions";
 import { PayButton } from "@/components/pay-button";
+import { ProductPhotoField } from "@/components/product-photo-field";
 import {
   adminDepartments,
   slugFromName,
@@ -25,7 +26,7 @@ type ProductDefaults = {
   categoryId: number | "";
   department: string;
   priceKes: number | "";
-  photoId: string;
+  imageUrl: string;
   imageAlt: string;
   isNew: boolean;
   stockQuantity: number;
@@ -106,14 +107,9 @@ export function AdminProductForm({
           <FieldMessage message={fieldError(state, "description")} />
         </div>
 
-        <Field
-          label="Unsplash photo id"
-          name="photoId"
-          defaultValue={defaults.photoId}
-          required
-          error={fieldError(state, "photoId")}
-          hint="From the Unsplash photo URL, after /photo-."
-          autoComplete="off"
+        <ProductPhotoField
+          defaultUrl={defaults.imageUrl}
+          error={fieldError(state, "imageUrl")}
         />
 
         <Field

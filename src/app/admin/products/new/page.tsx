@@ -16,7 +16,7 @@ export default function NewProductPage() {
     <>
       <h1 className="text-heading uppercase">Add product</h1>
       <p className="text-muted mt-2">
-        Prices are whole Kenyan shillings. Images use an Unsplash photo id.
+        Prices are whole Kenyan shillings. Upload a JPEG, PNG or WebP photo.
       </p>
       <Suspense fallback={<AccountSkeleton rows={6} />}>
         <NewProduct />
@@ -53,7 +53,7 @@ async function NewProduct() {
         categoryId: "",
         department: "women",
         priceKes: "",
-        photoId: "",
+        imageUrl: "",
         imageAlt: "",
         isNew: false,
         stockQuantity: 0,

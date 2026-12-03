@@ -15,9 +15,6 @@ export type DepartmentSlug = (typeof adminDepartments)[number]["slug"];
 const reserved = new Set<string>(reservedCategorySlugs);
 const departmentSlugs = new Set<string>(adminDepartments.map((d) => d.slug));
 
-/** Unsplash photo ids look like "1603189343302-e603f7add05a". */
-const photoIdPattern = /^\d{10,}-[a-zA-Z0-9_-]+$/;
-
 export type FieldError = { field: string; message: string };
 
 export type ProductFields = {
@@ -28,7 +25,8 @@ export type ProductFields = {
   department: DepartmentSlug;
   /** Whole Kenyan shillings. */
   priceKes: number;
-  photoId: string;
+  /** Full https URL (uploaded Blob or legacy Unsplash). */
+  imageUrl: string;
   imageAlt: string;
   isNew: boolean;
 };
@@ -59,12 +57,28 @@ export function slugFromName(name: string): string {
   return normalizeSlug(name);
 }
 
-/** Pulls the photo id out of a stored unsplash() URL, if it matches. */
-export function photoIdFromImageUrl(url: string): string {
-  const match = url.match(
-    /images\.unsplash\.com\/photo-(\d{10,}-[a-zA-Z0-9_-]+)/,
-  );
-  return match?.[1] ?? "";
+/** Accepts legacy Unsplash URLs, Vercel Blob uploads, and local dev uploads. */
+export function isAllowedProductImageUrl(url: string): boolean {
+  if (
+    url.startsWith("/product-uploads/") &&
+    !url.includes("..") &&
+    !url.includes("\\")
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return false;
+    if (
+      parsed.hostname === "images.unsplash.com" &&
+      parsed.pathname.startsWith("/photo-")
+    ) {
+      return true;
+    }
+    return parsed.hostname.endsWith(".public.blob.vercel-storage.com");
+  } catch {
+    return false;
+  }
 }
 
 function readText(
@@ -158,15 +172,14 @@ function parseProductFields(
     };
   }
 
-  const photoId = readText(raw.photoId, "photoId", { max: 80 });
-  if (!photoId.ok) return photoId;
-  if (!photoIdPattern.test(photoId.value)) {
+  const imageUrl = readText(raw.imageUrl, "imageUrl", { max: 500 });
+  if (!imageUrl.ok) return imageUrl;
+  if (!isAllowedProductImageUrl(imageUrl.value)) {
     return {
       ok: false,
       error: {
-        field: "photoId",
-        message:
-          "Enter an Unsplash photo id, such as 1603189343302-e603f7add05a.",
+        field: "imageUrl",
+        message: "Upload a product photo before saving.",
       },
     };
   }
@@ -189,7 +202,7 @@ function parseProductFields(
       categoryId,
       department: department as DepartmentSlug,
       priceKes: priceKes.value,
-      photoId: photoId.value,
+      imageUrl: imageUrl.value,
       imageAlt: imageAlt.value,
       isNew,
     },

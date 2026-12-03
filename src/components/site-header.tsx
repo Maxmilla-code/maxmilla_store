@@ -58,13 +58,9 @@ export function SiteHeader() {
           >
             <AccountLink />
           </Suspense>
-          <Suspense
-            fallback={
-              <Link href="/bag" className="link-quiet">
-                Bag
-              </Link>
-            }
-          >
+          {/* Fallback is empty: admins hide the bag link, and a brief blank is
+              better than flashing "Bag" for them. */}
+          <Suspense fallback={null}>
             <BagLink />
           </Suspense>
         </div>

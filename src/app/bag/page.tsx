@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { BagLine } from "@/components/bag-line";
@@ -9,6 +10,7 @@ import { SectionHeading } from "@/components/section-heading";
 import { getBag } from "@/lib/bag";
 import { formatPrice } from "@/lib/catalog";
 import { getNewArrivals, getStock } from "@/lib/products";
+import { getUser } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "Bag",
@@ -38,8 +40,11 @@ export default function BagPage() {
 }
 
 async function BagContents() {
-  const bag = await getBag();
+  const user = await getUser();
+  // Admins do not shop; leftover cookie clears from the header BagLink.
+  if (user?.role === "admin") redirect("/admin");
 
+  const bag = await getBag();
   if (bag.lines.length === 0) return <EmptyBag />;
 
   const soldOut = bag.lines.filter((line) => line.status === "sold-out").length;

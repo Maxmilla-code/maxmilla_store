@@ -9,7 +9,6 @@ import {
   getAdminProduct,
   listAdminCategories,
 } from "@/lib/admin-catalog";
-import { photoIdFromImageUrl } from "@/lib/admin-catalog-model";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = {
@@ -82,7 +81,7 @@ async function EditProduct({
           categoryId: product.categoryId,
           department: product.department,
           priceKes: product.priceCents / 100,
-          photoId: photoIdFromImageUrl(product.imageUrl),
+          imageUrl: product.imageUrl,
           imageAlt: product.imageAlt,
           isNew: product.isNew,
           stockQuantity: product.stockQuantity,

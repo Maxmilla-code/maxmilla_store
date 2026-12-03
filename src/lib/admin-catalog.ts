@@ -19,7 +19,11 @@ import {
   type ProductUpdateInput,
   type StockFilter,
 } from "@/lib/admin-catalog-model";
-import { unsplash } from "@/lib/catalog";
+import {
+  deleteStoreImage,
+  isLocalProductUploadUrl,
+  isStoreBlobUrl,
+} from "@/lib/store-image";
 
 /** Same threshold as storefront getStock (kept here so client UIs need no products.ts). */
 const LOW_STOCK_AT = 3;
@@ -169,7 +173,7 @@ function productFieldValues(input: ProductUpdateInput | ProductInput) {
     categoryId: input.categoryId,
     department: input.department,
     priceCents: input.priceKes * 100,
-    imageUrl: unsplash(input.photoId),
+    imageUrl: input.imageUrl,
     imageAlt: input.imageAlt,
     isNew: input.isNew,
   };
@@ -235,6 +239,18 @@ export async function updateProduct(
     };
   }
 
+  const [existing] = await db
+    .select({ imageUrl: products.imageUrl })
+    .from(products)
+    .where(eq(products.id, id))
+    .limit(1);
+  if (!existing) {
+    return {
+      ok: false,
+      error: { field: "form", message: "This product could not be found." },
+    };
+  }
+
   try {
     const [row] = await db
       .update(products)
@@ -246,6 +262,13 @@ export async function updateProduct(
         ok: false,
         error: { field: "form", message: "This product could not be found." },
       };
+    }
+    if (
+      existing.imageUrl !== parsed.value.imageUrl &&
+      (isStoreBlobUrl(existing.imageUrl) ||
+        isLocalProductUploadUrl(existing.imageUrl))
+    ) {
+      await deleteStoreImage(existing.imageUrl);
     }
     updateTag("products");
     updateTag(`product:${row.slug}`);

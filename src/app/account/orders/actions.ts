@@ -104,8 +104,15 @@ export async function settleBag(orderId: string): Promise<void> {
     return;
   }
 
-  const bought = new Map(order.items.map((item) => [item.slug, item.quantity]));
   const stored = await readBag();
+  // Admins must not keep a bag; drop the whole cookie instead of settling lines.
+  if (user.role === "admin") {
+    if (stored.length > 0) await writeBag([]);
+    await markBagSettled(orderId);
+    return;
+  }
+
+  const bought = new Map(order.items.map((item) => [item.slug, item.quantity]));
   const remaining = stored
     .map((line) => ({
       slug: line.slug,

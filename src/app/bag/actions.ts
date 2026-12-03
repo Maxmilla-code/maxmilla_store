@@ -12,6 +12,7 @@ import {
   type StoredLine,
 } from "@/lib/bag-model";
 import { getLiveProducts, readBag, writeBag } from "@/lib/bag";
+import { getUser } from "@/lib/session";
 
 // The only code that changes the bag. Each action reads the cookie, looks the
 // product up in the database (live stock, never the cached catalogue), applies a
@@ -35,6 +36,11 @@ function readForm(formData: FormData, fallbackQuantity?: number) {
   return { slug, quantity };
 }
 
+const ADMIN_BAG_BLOCKED: BagResult = {
+  ok: false,
+  message: "Admin accounts do not use a bag.",
+};
+
 async function apply(
   slug: string,
   change: (
@@ -42,7 +48,14 @@ async function apply(
     product: LiveProduct | undefined,
   ) => Change,
 ): Promise<BagResult> {
+  const user = await getUser();
   const stored = await readBag();
+
+  if (user?.role === "admin") {
+    if (stored.length > 0) await writeBag([]);
+    return ADMIN_BAG_BLOCKED;
+  }
+
   const live = await getLiveProducts([
     ...new Set([...stored.map((line) => line.slug), slug]),
   ]);
@@ -54,6 +67,15 @@ async function apply(
   if (serializeBag(settled) !== serializeBag(stored)) await writeBag(settled);
 
   return { ok: result.ok, message: result.message };
+}
+
+/** Clears a leftover bag cookie when the signed-in user is an admin. */
+export async function clearAdminBag(): Promise<void> {
+  const user = await getUser();
+  if (user?.role !== "admin") return;
+  const stored = await readBag();
+  if (stored.length === 0) return;
+  await writeBag([]);
 }
 
 /** Adds one unit (or `quantity`) of a product, up to the stock. */
